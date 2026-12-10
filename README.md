@@ -4,13 +4,27 @@ English | [简体中文](README.zh-CN.md)
 
 Turn the backlight and side light bar of an **original NuPhy Air75** into a status light for [Claude Code](https://claude.com/claude-code) agents. You can see at a glance whether an agent is working, waiting for you, finished, or failed, even across several sessions and remote machines.
 
-| State | Backlight | Side light | Claude Code hook events |
-|---|---|---|---|
-| Running | blue, breathing | blue | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` |
-| **Waiting for you** (permission / question) | orange | orange | `PermissionRequest`, `Notification` of type `permission_prompt`, or a `Stop` whose turn ended on a question (see below) |
-| Error | red | red | `StopFailure` |
-| Done | green | green | `Stop`, `Interrupt` |
-| No sessions left | your own lighting is restored | | `SessionEnd` |
+The two lights answer two different questions:
+
+- **Side light bar: does any agent need me?** Orange if one is waiting for you, red if one failed, green if one has finished, blue if they are all still working.
+- **Backlight: is anything still working?** Blue breathing while any agent runs. Once none is running, it shows the same colour as the side light. If an agent is blocked waiting for your approval, the whole keyboard turns orange.
+
+| Situation | Backlight | Side light |
+|---|---|---|
+| All agents running | blue, breathing | blue |
+| One finished, others still running | blue, breathing | **green** |
+| One failed, others still running | blue, breathing | **red** |
+| One waiting for your approval or answer | **orange** | **orange** |
+| All finished | green | green |
+| No sessions left | your own lighting | your own lighting |
+
+| Session state | Claude Code hook events |
+|---|---|
+| Running | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` |
+| **Waiting for you** | `PermissionRequest`, `Notification` of type `permission_prompt`, or a `Stop` whose turn ended on a question (see below) |
+| Error | `StopFailure` |
+| Done | `Stop`, `Interrupt` |
+| Session gone | `SessionEnd` |
 
 The keyboard side is built on the reverse-engineering work of [**nupsi**](https://github.com/apelleti/nupsi) by apelleti, which decoded the RGB lighting protocol from the official NuPhy Console, and of [**nudelta**](https://github.com/donn/nudelta) by Mohamed Gaber, which nupsi is ported from and which first reverse-engineered these keyboards' USB protocol. Without their work this project would not exist. See [Credits](#credits--license).
 
@@ -44,11 +58,14 @@ If a hook can't open the keyboard (look for `FAILED` in `state/log.txt`), give t
 
 ## Several sessions at once
 
-Each session's latest state is stored in `state/sessions.json`. The keyboard shows the most urgent one:
+Each session's latest state is stored in `state/sessions.json`, and the keyboard combines them:
 
-**waiting > error > running > done**
+- **Side light:** waiting > error > done > running. A session that has stopped is your turn, so it outranks the ones still working.
+- **Backlight:** waiting > running > the same as the side light.
 
-So if one agent is waiting for your approval, the light stays orange while the others keep working, and if one agent has finished while another is still working, it stays blue. Sessions that disappear without a `SessionEnd` expire on their own: after 2 h if they were running or waiting, 1 h for error, and 12 h for done. When no session is left, your own lighting comes back.
+So when one agent finishes while another keeps working, the side light turns green and the backlight stays blue. You can see that something needs you even if the finished agent's question didn't end with a question mark. A session stays "done" until you send it a new message or close it.
+
+Sessions that disappear without a `SessionEnd` expire on their own: after 2 h if they were running or waiting, 1 h for error, and 12 h for done. When no session is left, your own lighting comes back.
 
 To see what each session is doing:
 

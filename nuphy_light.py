@@ -261,10 +261,15 @@ def cmd_restore(_):
 
 
 # Several Claude sessions (desktop app, VS Code, terminal) share one keyboard:
-# each session's latest state is kept in state/sessions.json and the light
-# shows the most urgent one. Entries that stop sending events expire, so a
-# crashed session cannot pin the light forever.
-PRIORITY = ("waiting", "error", "running", "done")
+# each session's latest state is kept in state/sessions.json. The two lights
+# answer two questions:
+#   side light  "does any session need me?"  waiting > error > done > running
+#   backlight   "is anything still working?" waiting > running > (as the side)
+# so a finished agent shows green on the side even while others keep running,
+# and a session blocked on your approval turns the whole keyboard orange.
+# Entries that stop sending events expire, so a crashed session cannot pin
+# the light forever.
+SIDE_PRIORITY = ("waiting", "error", "done", "running")
 EXPIRE_S = {"waiting": 2 * 3600, "running": 2 * 3600, "error": 3600, "done": 12 * 3600}
 
 
@@ -285,11 +290,22 @@ def save_sessions(sessions: dict) -> None:
 
 
 def combined_state(sessions: dict) -> str:
+    """'BACK/SIDE' (e.g. 'running/done'), or 'restore' when no session is left."""
     states = {v["state"] for v in sessions.values()}
-    for s in PRIORITY:
-        if s in states:
-            return s
-    return "restore"   # no live session: back to the user's own lighting
+    if not states:
+        return "restore"   # back to the user's own lighting
+    side = next(s for s in SIDE_PRIORITY if s in states)
+    back = "waiting" if "waiting" in states else "running" if "running" in states else side
+    return f"{back}/{side}"
+
+
+def show(combined: str) -> None:
+    if combined == "restore":
+        cmd_restore(None)
+        return
+    back, side = combined.split("/")
+    color, effect, _ = HOOK_STATES[back]
+    set_color(parse_color(color), effect, HOOK_STATES[side][2])
 
 
 def cmd_status(_):
@@ -297,7 +313,7 @@ def cmd_status(_):
     for sid, v in sorted(sessions.items(), key=lambda kv: -kv[1]["ts"]):
         age = int(time.time() - v["ts"])
         print(f"{sid[:8]}  {v['state']:8} {age:6d}s ago  {v.get('cwd', '')}")
-    print("combined:", combined_state(sessions))
+    print("combined (backlight/side):", combined_state(sessions))
 
 
 def stop_waits_for_user(ev: dict) -> bool:
@@ -369,11 +385,7 @@ def handle_event(ev: dict) -> None:
             return
         name = f"{name}[{sid[:8]}] ({len(sessions)} sessions)"
         try:
-            if state == "restore":
-                cmd_restore(None)
-            else:
-                color, effect, side = HOOK_STATES[state]
-                set_color(parse_color(color), effect, side)
+            show(state)
             last_file.write_text(state)
             log(f"{name} -> {state}")
         except SystemExit as e:

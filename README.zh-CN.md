@@ -4,13 +4,27 @@
 
 把**初代 NuPhy Air75** 的键盘背光和侧边灯条（呼吸灯）变成 [Claude Code](https://claude.com/claude-code) agent 的状态灯。agent 是在运行、在等你、已完成还是出错了，抬眼看一下键盘就知道。同时开多个会话、在远程服务器上跑也都能显示。
 
-| 状态 | 背光 | 侧灯 | 对应的 Claude Code hook 事件 |
-|---|---|---|---|
-| 运行中 | 蓝色呼吸 | 蓝色 | `UserPromptSubmit`、`PreToolUse`、`PostToolUse` |
-| **等你处理**（批准或回答问题） | 橙色 | 橙色 | `PermissionRequest`、类型为 `permission_prompt` 的 `Notification`，或以提问结束的 `Stop`（见下文） |
-| 出错 | 红色 | 红色 | `StopFailure` |
-| 完成 | 绿色 | 绿色 | `Stop`、`Interrupt` |
-| 没有会话了 | 恢复你自己的灯效 | | `SessionEnd` |
+两个灯各管一件事：
+
+- **侧灯：有没有 agent 需要我？** 有 agent 在等你就亮橙色，有 agent 出错亮红色，有 agent 做完了亮绿色，全都还在跑就亮蓝色。
+- **背光：还有没有 agent 在跑？** 只要还有 agent 在跑，就是蓝色呼吸；都停了就和侧灯同色。如果有 agent 卡在等你批准，整块键盘都会变成橙色。
+
+| 情况 | 背光 | 侧灯 |
+|---|---|---|
+| 所有 agent 都在跑 | 蓝色呼吸 | 蓝色 |
+| 一个做完了，其他还在跑 | 蓝色呼吸 | **绿色** |
+| 一个出错了，其他还在跑 | 蓝色呼吸 | **红色** |
+| 有一个在等你批准或回答 | **橙色** | **橙色** |
+| 全部做完 | 绿色 | 绿色 |
+| 没有会话了 | 恢复你自己的灯效 | 恢复你自己的灯效 |
+
+| 会话状态 | 对应的 Claude Code hook 事件 |
+|---|---|
+| 运行中 | `UserPromptSubmit`、`PreToolUse`、`PostToolUse` |
+| **等你处理** | `PermissionRequest`、类型为 `permission_prompt` 的 `Notification`，或以提问结束的 `Stop`（见下文） |
+| 出错 | `StopFailure` |
+| 完成 | `Stop`、`Interrupt` |
+| 会话结束 | `SessionEnd` |
 
 键盘控制部分建立在前人的逆向工作之上。apelleti 的 [**nupsi**](https://github.com/apelleti/nupsi) 从 NuPhy 官方软件中解析出了 RGB 灯光协议；nupsi 移植自 Mohamed Gaber 的 [**nudelta**](https://github.com/donn/nudelta)，后者最早逆向出了这些键盘的 USB 协议。没有他们的工作，就不会有这个项目。详见[致谢与许可证](#致谢与许可证)。
 
@@ -44,11 +58,12 @@ cd nuphy-air75-claude-light
 
 ## 同时运行多个会话
 
-每个会话的最新状态记录在 `state/sessions.json`，键盘显示其中最紧急的那个：
+每个会话的最新状态记录在 `state/sessions.json`，键盘把它们合成起来显示：
 
-**等你处理 > 出错 > 运行中 > 完成**
+- **侧灯**：等你处理 > 出错 > 完成 > 运行中。停下来的会话就是轮到你了，所以优先于还在跑的会话。
+- **背光**：等你处理 > 运行中 > 其余情况和侧灯相同。
 
-所以只要有一个 agent 在等你批准，灯就保持橙色，其他 agent 照常运行；一个 agent 做完了、另一个还在跑，灯保持蓝色。
+所以一个 agent 做完了、另一个还在跑时，侧灯变绿，背光保持蓝色。即使做完的那个 agent 提问时没用问号，你也能看到有事需要你处理。完成状态会一直保持，直到你在那个会话里发新消息或者关掉它。
 
 没有发出 `SessionEnd` 就消失的会话会自动过期：运行中或等待状态 2 小时，出错 1 小时，完成 12 小时。所有会话都结束后，恢复你自己的灯效。
 
