@@ -1,0 +1,151 @@
+# NuPhy Air75 (V1) × Claude Code status light
+
+Turn the backlight and side light bar of an **original NuPhy Air75** into a status light for [Claude Code](https://claude.com/claude-code) agents. You can see at a glance whether an agent is working, waiting for you, finished, or failed, even across several sessions and remote machines.
+
+| State | Backlight | Side light | Claude Code hook events |
+|---|---|---|---|
+| Running | blue, breathing | blue | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` |
+| **Waiting for you** (permission / question) | orange | orange | `PermissionRequest`, `Notification` of type `permission_prompt`, or a `Stop` whose turn ended on a question (see below) |
+| Error | red | red | `StopFailure` |
+| Done | green | green | `Stop`, `Interrupt` |
+| No sessions left | your own lighting is restored | | `SessionEnd` |
+
+It works with Claude Code in the terminal, in the desktop app, and in the VS Code extension, because they all read `~/.claude/settings.json`. Claude Code on remote machines (for example VS Code Remote-SSH) is supported through an SSH tunnel.
+
+## Compatibility
+
+- **Keyboard:** original NuPhy Air75 (V1), USB ID `05ac:024f`, stock firmware. Tested on firmware 0x0119. The Air75 V2 and V3 use different firmware and are **not** supported. (For the V3, see NuPhy's own Air75-V3-RGB-Lab.)
+- **Connection:** USB cable, with the switch in wired mode. Over Bluetooth the keyboard can't be reached, so the hooks do nothing (silently).
+- **OS:** macOS (tested on Apple Silicon). Python 3.8 or newer.
+
+> Unofficial. This project uses reverse-engineered vendor commands and has no affiliation with NuPhy. Use it at your own risk. If anything looks wrong, `nuphy_light.py restore` or NuPhy's own software puts your lighting back.
+
+## Install
+
+```bash
+git clone https://github.com/LYL010-ADELA/nuphy-air75-claude-light.git
+cd nuphy-air75-claude-light
+./install.sh
+```
+
+With the keyboard plugged in by cable, `install.sh` does three things:
+
+1. Creates `.venv/` and installs [`hidapi`](https://pypi.org/project/hidapi/).
+2. Saves your current lighting to `state/`, so it can be restored later.
+3. Adds one hook command to the events listed above in `~/.claude/settings.json`. Your other settings and hooks are kept, and the file is backed up first.
+
+After that, send a message in any Claude Code session and the keyboard turns blue.
+
+If a hook can't open the keyboard (look for `FAILED` in `state/log.txt`), give the app that runs Claude Code (Terminal, iTerm, VS Code, …) access under **System Settings → Privacy & Security → Input Monitoring**, then restart it.
+
+## Several sessions at once
+
+Each session's latest state is stored in `state/sessions.json`. The keyboard shows the most urgent one:
+
+**waiting > error > running > done**
+
+So if one agent is waiting for your approval, the light stays orange while the others keep working, and if one agent has finished while another is still working, it stays blue. Sessions that disappear without a `SessionEnd` expire on their own: after 2 h if they were running or waiting, 1 h for error, and 12 h for done. When no session is left, your own lighting comes back.
+
+To see what each session is doing:
+
+```bash
+.venv/bin/python nuphy_light.py status
+```
+
+The keyboard is only written when the combined state changes.
+
+## "Finished" vs. "asking you something"
+
+Claude Code fires the same `Stop` event when an agent has finished and when it ends its turn by asking you something. To tell them apart, `turn_check.py` reads the end of the session transcript:
+
+- If the turn called the Claude desktop app's wrap-up tool (the next-step box with buttons), the turn is waiting exactly when that box asks a question.
+- Otherwise, the turn is waiting if its last text ends with `?` or `？`.
+
+This check is a heuristic. A reply that merely ends by quoting a question will also turn the light orange.
+
+## Remote machines (VS Code Remote-SSH, ssh)
+
+Claude Code on a server can't reach your USB keyboard, so its hooks send each event back through an SSH tunnel to a small receiver on your Mac.
+
+```
+server: Claude Code hook (nuphy_forward.py) ──▶ 127.0.0.1:47575 ══ SSH RemoteForward ══▶ Mac: receiver.py ──▶ keyboard
+```
+
+1. **On the Mac:** `./install.sh --receiver`
+   - This starts `receiver.py` as a launchd agent. It listens on `127.0.0.1:47575` only, needs a shared token, and accepts nothing but hook events.
+   - It runs on its own copy of Python. Grant that copy **Input Monitoring** (the script opens the settings and selects the file in Finder), then restart the receiver. The command is printed by the script.
+2. **In `~/.ssh/config` on the Mac**, add a line to each server you use:
+   ```
+   Host my-server
+     RemoteForward 47575 127.0.0.1:47575
+   ```
+3. **Install the hooks on each server** (needs `python3` there), using the token that step 1 printed:
+   ```bash
+   ssh my-server 'bash -s -- TOKEN' < server_install.sh
+   ```
+4. **Open a new SSH connection.** The forward only applies to newly opened connections, and VS Code reuses its existing one (Reload Window is not enough). Run **Remote-SSH: Kill Local Connection Server** from the Command Palette, or close the remote window, then reconnect.
+
+To check the setup:
+
+- On the server, `curl -s http://127.0.0.1:47575/health` should print `{"ok":true}`.
+- On the Mac, `nuphy_light.py status` should list sessions whose IDs start with `remote:`.
+
+While the tunnel is down (VPN off, laptop asleep), the server's hooks fail immediately and silently. Nothing retries in the background.
+
+## Commands
+
+```bash
+.venv/bin/python nuphy_light.py list                    # HID interfaces of the keyboard
+.venv/bin/python nuphy_light.py backup                  # save current lighting as the restore point
+.venv/bin/python nuphy_light.py set orange --effect 1 --side orange
+.venv/bin/python nuphy_light.py restore                 # back to the saved lighting
+.venv/bin/python nuphy_light.py status                  # per-session states
+touch state/paused                                      # pause hook writes (rm to resume)
+```
+
+If you change your lighting with NuPhy's software, run `backup` again so that the restore step brings back your new settings. Every backup is also kept in `state/*.orig-*.bin`.
+
+You can change the colours and effects in `HOOK_STATES` in `nuphy_light.py`. Effects: 1 static, 2 breathing. Side light colours: red, green, blue, yellow, magenta, orange.
+
+## Uninstall
+
+```bash
+./uninstall.sh                                                # hooks, receiver, restores your lighting
+ssh my-server 'bash -s -- uninstall' < server_install.sh      # per server
+```
+
+Then remove the `RemoteForward` line from `~/.ssh/config`.
+
+## How it works (protocol notes)
+
+The keyboard is driven through HID feature reports on the vendor interface (usage page `0xff00`). The base protocol comes from [nupsi](https://github.com/apelleti/nupsi), which reverse-engineered the official NuPhy Console. The rest was worked out on firmware 0x0119.
+
+- **Read config:** send `05 83 b6 00 00 00`, then GET report `0x06` (262 bytes).
+- **Read frame:** send `05 88 b8 00 00 00`, then GET report `0x06` (1032 bytes).
+- **Write:** `HS_CONFIG`, `HS_FRAME`, then the frame (header `06 08 b8 00 40 00 00 00`), then the config (header `06 03 b6 00 … 01 …`). The bodies are what the keyboard itself returned, zero-padded to 1032 bytes.
+- **Config:** two settings blocks (`5a a5 03 03 …`) at bytes 14 and 137, one for each Mac/Win switch position.
+  - `block+7`: effect ID (1 static, 2 breathing, 12 reaction, …)
+  - `block+24+2·(effect−1)`: `[colour index 0–6 (7 = rainbow), speed<<4 | brightness]`
+  - Side light: `block+16` mode (0 off, 1 rainbow flow, 2 colour-cycling breathing, 3 static), `block+17` colour index (0 red, 1 green, 2 blue, 3 yellow, 4 magenta, 6 orange), `block+20` brightness (0 = off)
+- **Frame:** after an 8-byte header, a table of 48 groups × 7 RGB colours. The group number is `switch_position·24 + effect`, and the first colour of the group is the one used.
+- **macOS:** hidapi opens devices exclusively by default, which a keyboard refuses. The script calls `hid_darwin_set_open_exclusive(0)`.
+
+`poke.py` and `snap.py` are the small helpers used to map these bytes:
+
+- `poke.py 16=3 17=2` patches `block+16` and `block+17` in both blocks.
+- `snap.py NAME` takes a snapshot, and `snap.py diff A B` compares two.
+
+## Caveats
+
+- The transcript format used by `turn_check.py` is internal to Claude Code and may change. If it does, a finished turn simply shows green.
+- Each state change writes the keyboard's settings, which are probably stored in flash. Writes only happen when the combined state changes, but if you run many short agent turns all day, keep flash wear in mind.
+- The hooks run synchronously, with a 5 s timeout. A write takes about 0.3 s.
+
+## Credits
+
+- Protocol basis: [nupsi](https://github.com/apelleti/nupsi) by apelleti (GPL-3.0).
+- Built with Claude Code.
+
+## License
+
+GPL-3.0, the same as nupsi, whose protocol work this builds on. See [LICENSE](LICENSE).
