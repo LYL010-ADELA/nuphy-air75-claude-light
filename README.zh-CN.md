@@ -12,6 +12,8 @@
 | 完成 | 绿色 | 绿色 | `Stop`、`Interrupt` |
 | 没有会话了 | 恢复你自己的灯效 | | `SessionEnd` |
 
+键盘控制部分建立在前人的逆向工作之上。apelleti 的 [**nupsi**](https://github.com/apelleti/nupsi) 从 NuPhy 官方软件中解析出了 RGB 灯光协议；nupsi 移植自 Mohamed Gaber 的 [**nudelta**](https://github.com/donn/nudelta)，后者最早逆向出了这些键盘的 USB 协议。没有他们的工作，就不会有这个项目。详见[致谢与许可证](#致谢与许可证)。
+
 终端、Claude 桌面 app、VS Code 插件里的 Claude Code 都能用，因为它们都读取 `~/.claude/settings.json`。远程机器上的 Claude Code（比如 VS Code Remote-SSH）可以通过 SSH 隧道接入。
 
 ## 兼容性
@@ -145,11 +147,30 @@ ssh my-server 'bash -s -- uninstall' < server_install.sh      # 每台服务器�
 - 每次状态变化都会写一次键盘设置，这些设置很可能存在 flash 里。虽然只在合成状态变化时才写入，但如果一整天频繁跑很多短任务，还是要留意 flash 磨损。
 - hook 是同步执行的，超时 5 秒；一次写入约 0.3 秒。
 
-## 致谢
+## 致谢与许可证
 
-- 协议基础：apelleti 的 [nupsi](https://github.com/apelleti/nupsi)（GPL-3.0）。
-- 使用 Claude Code 开发。
+本项目建立在两项逆向工作之上：
 
-## 许可证
+- apelleti 的 [**nupsi**](https://github.com/apelleti/nupsi) 通过对 NuPhy 官方软件抓包，解析出了 Air75 的 RGB 灯光协议，详见 [`util/nuphy-console-notes.md`](https://github.com/apelleti/nupsi/blob/main/util/nuphy-console-notes.md)。本项目直接用到了它的以下成果：
+  - 读取和写入的流程，包括报告头和时序
+  - frame 里第 533 字节的颜色位置、config 第 144 字节的灯效 ID
+  - 灯效 ID 列表
+  - 固件行为说明（写入前先读一次，写入后等待）
+- Mohamed Gaber 的 [**nudelta**](https://github.com/donn/nudelta) 最早逆向出了这些键盘的 USB 协议，nupsi 就是从它移植而来的。
 
-GPL-3.0，与本项目参考的 nupsi 一致。详见 [LICENSE](LICENSE)。
+本项目在此基础上新增的内容：
+
+- 两个配置块的结构
+- 每个灯效的颜色序号和亮度字节
+- frame 颜色表的结构
+- 侧灯的字节
+- macOS 上的非独占打开
+- Claude Code 集成
+
+这些新发现已经反馈给 nupsi，见 [apelleti/nupsi#1](https://github.com/apelleti/nupsi/issues/1)。
+
+许可证为 **GNU General Public License v3.0**，与 nupsi 和 nudelta 一致，详见 [LICENSE](LICENSE)。
+
+NuPhy® 是 NuPhy Studio 的注册商标。本项目为非官方项目，与 NuPhy Studio 无关。Claude 和 Claude Code 是 Anthropic 的商标。
+
+使用 Claude Code 开发。

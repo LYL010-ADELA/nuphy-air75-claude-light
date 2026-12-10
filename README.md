@@ -12,6 +12,8 @@ Turn the backlight and side light bar of an **original NuPhy Air75** into a stat
 | Done | green | green | `Stop`, `Interrupt` |
 | No sessions left | your own lighting is restored | | `SessionEnd` |
 
+The keyboard side is built on the reverse-engineering work of [**nupsi**](https://github.com/apelleti/nupsi) by apelleti, which decoded the RGB lighting protocol from the official NuPhy Console, and of [**nudelta**](https://github.com/donn/nudelta) by Mohamed Gaber, which nupsi is ported from and which first reverse-engineered these keyboards' USB protocol. Without their work this project would not exist. See [Credits](#credits--license).
+
 It works with Claude Code in the terminal, in the desktop app, and in the VS Code extension, because they all read `~/.claude/settings.json`. Claude Code on remote machines (for example VS Code Remote-SSH) is supported through an SSH tunnel.
 
 ## Compatibility
@@ -143,11 +145,30 @@ The keyboard is driven through HID feature reports on the vendor interface (usag
 - Each state change writes the keyboard's settings, which are probably stored in flash. Writes only happen when the combined state changes, but if you run many short agent turns all day, keep flash wear in mind.
 - The hooks run synchronously, with a 5 s timeout. A write takes about 0.3 s.
 
-## Credits
+## Credits & license
 
-- Protocol basis: [nupsi](https://github.com/apelleti/nupsi) by apelleti (GPL-3.0).
-- Built with Claude Code.
+This project stands on two earlier reverse-engineering efforts:
 
-## License
+- [**nupsi**](https://github.com/apelleti/nupsi) by apelleti decoded the Air75's RGB lighting protocol from a USB capture of the official NuPhy Console ([`util/nuphy-console-notes.md`](https://github.com/apelleti/nupsi/blob/main/util/nuphy-console-notes.md)). This project reuses its findings directly:
+  - the request/get read and the write sequence, with its headers and timings
+  - the colour offset 533 in the frame and the effect ID at config byte 144
+  - the effect ID list
+  - the firmware behaviour notes (prime read before writing, settle after)
+- [**nudelta**](https://github.com/donn/nudelta) by Mohamed Gaber first reverse-engineered these keyboards' USB protocol. nupsi is a port of it.
 
-GPL-3.0, the same as nupsi, whose protocol work this builds on. See [LICENSE](LICENSE).
+What this project adds on top:
+
+- the two config blocks
+- the per-effect colour index and brightness bytes
+- the frame's colour table layout
+- the side light bar bytes
+- the macOS non-exclusive open
+- the Claude Code integration
+
+These findings were shared back with nupsi in [apelleti/nupsi#1](https://github.com/apelleti/nupsi/issues/1).
+
+Licensed under the **GNU General Public License v3.0**, the same as nupsi and nudelta. See [LICENSE](LICENSE).
+
+NuPhy® is a registered trademark of NuPhy Studio. This project is unofficial and not affiliated with NuPhy Studio. Claude and Claude Code are trademarks of Anthropic.
+
+Built with Claude Code.
