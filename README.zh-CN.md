@@ -1,0 +1,155 @@
+# NuPhy Air75 初代（V1）× Claude Code 键盘状态灯
+
+[English](README.md) | 简体中文
+
+把**初代 NuPhy Air75** 的键盘背光和侧边灯条（呼吸灯）变成 [Claude Code](https://claude.com/claude-code) agent 的状态灯。agent 是在运行、在等你、已完成还是出错了，抬眼看一下键盘就知道。同时开多个会话、在远程服务器上跑也都能显示。
+
+| 状态 | 背光 | 侧灯 | 对应的 Claude Code hook 事件 |
+|---|---|---|---|
+| 运行中 | 蓝色呼吸 | 蓝色 | `UserPromptSubmit`、`PreToolUse`、`PostToolUse` |
+| **等你处理**（批准或回答问题） | 橙色 | 橙色 | `PermissionRequest`、类型为 `permission_prompt` 的 `Notification`，或以提问结束的 `Stop`（见下文） |
+| 出错 | 红色 | 红色 | `StopFailure` |
+| 完成 | 绿色 | 绿色 | `Stop`、`Interrupt` |
+| 没有会话了 | 恢复你自己的灯效 | | `SessionEnd` |
+
+终端、Claude 桌面 app、VS Code 插件里的 Claude Code 都能用，因为它们都读取 `~/.claude/settings.json`。远程机器上的 Claude Code（比如 VS Code Remote-SSH）可以通过 SSH 隧道接入。
+
+## 兼容性
+
+- **键盘**：初代 NuPhy Air75（V1），USB ID `05ac:024f`，原厂固件，在固件 0x0119 上测试过。Air75 V2 和 V3 的固件不同，**不支持**。（V3 可以看 NuPhy 官方的 Air75-V3-RGB-Lab。）
+- **连接方式**：USB 线连接，开关拨到有线模式。蓝牙模式下访问不到键盘，hook 会静默跳过。
+- **系统**：macOS（在 Apple Silicon 上测试过），Python 3.8 或更高版本。
+
+> 非官方项目，用到的是逆向得到的厂商指令，与 NuPhy 无关，使用风险自负。灯效不对的话，运行 `nuphy_light.py restore` 或者用 NuPhy 官方软件就能恢复。
+
+## 安装
+
+```bash
+git clone https://github.com/LYL010-ADELA/nuphy-air75-claude-light.git
+cd nuphy-air75-claude-light
+./install.sh
+```
+
+先用 USB 线连上键盘。`install.sh` 会做三件事：
+
+1. 创建 `.venv/` 并安装 [`hidapi`](https://pypi.org/project/hidapi/)。
+2. 把你当前的灯效备份到 `state/`，之后用来恢复。
+3. 在 `~/.claude/settings.json` 里给上表中的事件各加一条 hook。你原有的设置和 hook 都会保留，修改前会先备份。
+
+装好后，在任意 Claude Code 会话里发一条消息，键盘就会变蓝。
+
+如果 hook 打不开键盘（`state/log.txt` 里出现 `FAILED`），到 **系统设置 → 隐私与安全性 → 输入监控** 里，给运行 Claude Code 的 app（终端、iTerm、VS Code 等）打开权限，然后重启这个 app。
+
+## 同时运行多个会话
+
+每个会话的最新状态记录在 `state/sessions.json`，键盘显示其中最紧急的那个：
+
+**等你处理 > 出错 > 运行中 > 完成**
+
+所以只要有一个 agent 在等你批准，灯就保持橙色，其他 agent 照常运行；一个 agent 做完了、另一个还在跑，灯保持蓝色。
+
+没有发出 `SessionEnd` 就消失的会话会自动过期：运行中或等待状态 2 小时，出错 1 小时，完成 12 小时。所有会话都结束后，恢复你自己的灯效。
+
+查看每个会话当前的状态：
+
+```bash
+.venv/bin/python nuphy_light.py status
+```
+
+只有合成后的状态发生变化时，才会写入键盘。
+
+## 区分「做完了」和「在问你」
+
+agent 做完了，和这一轮以向你提问结束，Claude Code 触发的都是同一个 `Stop` 事件。为了区分这两种情况，`turn_check.py` 会读取会话记录的最后一部分：
+
+- 如果这一轮调用了 Claude 桌面 app 的收尾工具（带按钮的「下一步」框），那么框里有问题就算「等你处理」。
+- 其他情况下，最后一段文字以 `?` 或 `？` 结尾就算「等你处理」。
+
+这是启发式判断。如果回复只是在结尾引用了一个问句，灯也会变成橙色。
+
+## 远程服务器（VS Code Remote-SSH、ssh）
+
+服务器上的 Claude Code 碰不到你的 USB 键盘，所以服务器上的 hook 会把每个事件通过 SSH 隧道发回 Mac 上的一个小接收器。
+
+```
+服务器：Claude Code hook（nuphy_forward.py）──▶ 127.0.0.1:47575 ══ SSH RemoteForward ══▶ Mac：receiver.py ──▶ 键盘
+```
+
+1. **在 Mac 上**运行 `./install.sh --receiver`。
+   - 这一步会把 `receiver.py` 作为 launchd 服务启动。它只监听 `127.0.0.1:47575`，请求必须带共享 token，而且只接受 hook 事件。
+   - 接收器用的是单独复制的一份 Python。给这份 Python 打开**输入监控**权限（脚本会打开设置页，并在 Finder 里选中这个文件），然后重启接收器，命令脚本会打印出来。
+2. **在 Mac 的 `~/.ssh/config` 里**，给每台要用的服务器加一行：
+   ```
+   Host my-server
+     RemoteForward 47575 127.0.0.1:47575
+   ```
+3. **在每台服务器上安装 hook**（服务器需要有 `python3`），TOKEN 用第 1 步打印出来的那个：
+   ```bash
+   ssh my-server 'bash -s -- TOKEN' < server_install.sh
+   ```
+4. **建立新的 SSH 连接。** 端口转发只对新建立的连接生效，而 VS Code 会复用已有的连接，Reload Window 不够。要在命令面板里运行 **Remote-SSH: Kill Local Connection Server**，或者关掉远程窗口，再重新连接。
+
+检查是否配置好：
+
+- 在服务器上运行 `curl -s http://127.0.0.1:47575/health`，应该输出 `{"ok":true}`。
+- 在 Mac 上运行 `nuphy_light.py status`，应该能看到 ID 以 `remote:` 开头的会话。
+
+隧道断开时（比如 VPN 断了、电脑睡眠），服务器上的 hook 会立即静默失败，后台不会有任何重试。
+
+## 常用命令
+
+```bash
+.venv/bin/python nuphy_light.py list                    # 列出键盘的 HID 接口
+.venv/bin/python nuphy_light.py backup                  # 把当前灯效存为恢复点
+.venv/bin/python nuphy_light.py set orange --effect 1 --side orange
+.venv/bin/python nuphy_light.py restore                 # 恢复到备份的灯效
+.venv/bin/python nuphy_light.py status                  # 查看各会话状态
+touch state/paused                                      # 暂停 hook 写入（删掉这个文件即恢复）
+```
+
+如果用 NuPhy 官方软件改了灯效，记得重新运行一次 `backup`，这样恢复时才会恢复成新的设置。每次备份也会另存一份到 `state/*.orig-*.bin`。
+
+颜色和灯效可以在 `nuphy_light.py` 的 `HOOK_STATES` 里修改。灯效：1 常亮，2 呼吸。侧灯颜色：red、green、blue、yellow、magenta、orange。
+
+## 卸载
+
+```bash
+./uninstall.sh                                                # 删除 hook 和接收器，并恢复你的灯效
+ssh my-server 'bash -s -- uninstall' < server_install.sh      # 每台服务器各运行一次
+```
+
+然后从 `~/.ssh/config` 里删掉 `RemoteForward` 那一行。
+
+## 工作原理（协议说明）
+
+键盘通过厂商接口（usage page `0xff00`）上的 HID feature report 控制。基础协议来自 [nupsi](https://github.com/apelleti/nupsi)，它逆向了 NuPhy 官方的 NuPhy Console；其余部分是在固件 0x0119 上实测得出的。
+
+- **读取 config**：发送 `05 83 b6 00 00 00`，再 GET 报告 `0x06`（262 字节）。
+- **读取 frame**：发送 `05 88 b8 00 00 00`，再 GET 报告 `0x06`（1032 字节）。
+- **写入**：依次发送 `HS_CONFIG`、`HS_FRAME`、frame（包头 `06 08 b8 00 40 00 00 00`）、config（包头 `06 03 b6 00 … 01 …`）。正文用键盘自己读出来的内容，补零到 1032 字节。
+- **config**：有两个配置块（`5a a5 03 03 …`），分别从第 14 和第 137 字节开始，对应 Mac/Win 开关的两个档位。
+  - `块+7`：灯效 ID（1 常亮、2 呼吸、12 按键反应……）
+  - `块+24+2·(灯效−1)`：`[颜色序号 0–6（7 为彩虹）, 速度<<4 | 亮度]`
+  - 侧灯：`块+16` 是模式（0 关、1 彩虹流动、2 多色轮流呼吸、3 单色常亮），`块+17` 是颜色序号（0 红、1 绿、2 蓝、3 黄、4 玫红、6 橙），`块+20` 是亮度（0 为关）
+- **frame**：8 字节包头之后是一张颜色表，共 48 组，每组 7 个 RGB 颜色。组号 = `档位·24 + 灯效`，实际使用的是每组的第一个颜色。
+- **macOS**：hidapi 默认以独占方式打开设备，键盘会拒绝。脚本会调用 `hid_darwin_set_open_exclusive(0)` 改为共享打开。
+
+`poke.py` 和 `snap.py` 是摸索这些字节时用的小工具：
+
+- `poke.py 16=3 17=2`：同时修改两个配置块里的 `块+16` 和 `块+17`。
+- `snap.py NAME` 拍一次快照，`snap.py diff A B` 对比两次快照。
+
+## 注意事项
+
+- `turn_check.py` 读取的会话记录格式属于 Claude Code 的内部实现，以后可能会变。如果变了，影响只是本该亮橙灯的情况会显示成绿色。
+- 每次状态变化都会写一次键盘设置，这些设置很可能存在 flash 里。虽然只在合成状态变化时才写入，但如果一整天频繁跑很多短任务，还是要留意 flash 磨损。
+- hook 是同步执行的，超时 5 秒；一次写入约 0.3 秒。
+
+## 致谢
+
+- 协议基础：apelleti 的 [nupsi](https://github.com/apelleti/nupsi)（GPL-3.0）。
+- 使用 Claude Code 开发。
+
+## 许可证
+
+GPL-3.0，与本项目参考的 nupsi 一致。详见 [LICENSE](LICENSE)。

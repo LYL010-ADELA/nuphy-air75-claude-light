@@ -1,5 +1,7 @@
 # NuPhy Air75 (V1) × Claude Code status light
 
+English | [简体中文](README.zh-CN.md)
+
 Turn the backlight and side light bar of an **original NuPhy Air75** into a status light for [Claude Code](https://claude.com/claude-code) agents. You can see at a glance whether an agent is working, waiting for you, finished, or failed, even across several sessions and remote machines.
 
 | State | Backlight | Side light | Claude Code hook events |
