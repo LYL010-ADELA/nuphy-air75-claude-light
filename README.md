@@ -63,9 +63,18 @@ Each session's latest state is stored in `state/sessions.json`, and the keyboard
 - **Side light:** waiting > error > done > running. A session that has stopped is your turn, so it outranks the ones still working.
 - **Backlight:** waiting > running > the same as the side light.
 
-So when one agent finishes while another keeps working, the side light turns green and the backlight stays blue. You can see that something needs you even if the finished agent's question didn't end with a question mark. A session stays "done" until you send it a new message or close it.
+So when one agent finishes while another keeps working, the side light turns green and the backlight stays blue. You can see that something needs you even if the finished agent's question didn't end with a question mark. A finished session stays green until you send it a new message or close it, or for **1 hour** at most. After that it times out, so the light doesn't stay on and waste power.
 
-Sessions that disappear without a `SessionEnd` expire on their own: after 2 h if they were running or waiting, 1 h for error, and 12 h for done. When no session is left, your own lighting comes back.
+Timeouts, counted from a session's last event:
+
+| Session state | Times out after |
+|---|---|
+| Done | 1 h |
+| Error | 1 h |
+| Ended its turn on a question for you | 12 h |
+| Running, or blocked on a permission prompt (probably crashed) | 2 h |
+
+When no session is left, your own lighting comes back: off on a Q11 whose lighting was off, or whatever you had set on the NuPhy. Timeouts are applied on every hook event and, if the receiver is installed (`./install.sh --receiver`), also once a minute. That way an idle machine still goes dark. The check only reads one small file, and the keyboard is written only when something changes.
 
 To see what each session is doing:
 

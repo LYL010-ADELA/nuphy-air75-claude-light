@@ -11,7 +11,8 @@ Listens on 127.0.0.1 only. Every request must carry the shared token from
 state/token in the X-Nuphy-Token header; it only accepts hook events, never
 commands.
 
-  receiver.py serve          run the server (launchd runs this)
+  receiver.py serve          run the server (launchd runs this); also applies
+                             session expiry once a minute
   receiver.py token          print the token (create it if missing)
 """
 from __future__ import annotations
@@ -20,6 +21,8 @@ import importlib.util
 import json
 import secrets
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -39,6 +42,18 @@ def token() -> str:
         p.write_text(secrets.token_hex(16))
         p.chmod(0o600)
     return p.read_text().strip()
+
+
+def expiry_loop() -> None:
+    """Once a minute, let finished sessions time out even when no events come,
+    so the lights go dark on an idle machine. Reads one small JSON file;
+    writes the keyboard only when the combined state changes."""
+    while True:
+        time.sleep(60)
+        try:
+            nl.tick()
+        except Exception as e:
+            nl.log(f"expiry ERROR: {e!r}")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -86,4 +101,5 @@ if __name__ == "__main__":
         print(TOKEN)
     else:
         nl.log(f"receiver listening on 127.0.0.1:{PORT}")
+        threading.Thread(target=expiry_loop, daemon=True).start()
         HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

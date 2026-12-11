@@ -20,6 +20,7 @@ Commands:
   restore                   write the backed-up frame/config back
   hook                      read a Claude Code hook JSON on stdin, set state colour
   status                    show each Claude session's state and the combined one
+  tick                      apply session timeouts now (the receiver does this every minute)
 """
 from __future__ import annotations
 
@@ -283,7 +284,10 @@ def nuphy_restore():
 # Entries that stop sending events expire, so a crashed session cannot pin
 # the light forever.
 SIDE_PRIORITY = ("waiting", "error", "done", "running")
-EXPIRE_S = {"waiting": 2 * 3600, "running": 2 * 3600, "error": 3600, "done": 12 * 3600}
+EXPIRE_S = {"waiting": 2 * 3600, "running": 2 * 3600, "error": 3600, "done": 3600}
+ASKING_S = 12 * 3600   # a turn that ended on a question waits for you longer
+# Expiry is applied on every hook event and, so that an idle keyboard still
+# goes dark, once a minute by `tick` (the receiver runs it).
 
 
 def load_sessions() -> dict:
@@ -293,7 +297,8 @@ def load_sessions() -> dict:
         return {}
     now = time.time()
     return {k: v for k, v in data.items()
-            if now - v.get("ts", 0) < (v.get("ttl") or EXPIRE_S.get(v.get("state"), 3600))}
+            if now - v.get("ts", 0) < ((v.get("state") == "waiting" and v.get("ttl"))
+                                       or EXPIRE_S.get(v.get("state"), 3600))}
 
 
 def save_sessions(sessions: dict) -> None:
@@ -400,23 +405,42 @@ def handle_event(ev: dict) -> None:
         else:
             sessions[sid] = {"state": state, "ts": time.time(),
                              "cwd": ev.get("cwd", "")}
-            if name == "Stop":            # idle, not stuck: expire like "done"
-                sessions[sid]["ttl"] = EXPIRE_S["done"]
-        save_sessions(sessions)
-        state = combined_state(sessions)
-        last_file = STATE / "last_state"
-        last = last_file.read_text().strip() if last_file.exists() else ""
-        if state == last:
-            return
-        name = f"{name}[{sid[:8]}] ({len(sessions)} sessions)"
-        try:
-            show(state)
-            last_file.write_text(state)
-            log(f"{name} -> {state}")
-        except SystemExit as e:
-            log(f"{name} -> {state} FAILED: {e}")
-        except Exception as e:  # never break Claude Code
-            log(f"{name} -> {state} ERROR: {e!r}")
+            if name == "Stop" and state == "waiting":   # idle, not stuck
+                sessions[sid]["ttl"] = ASKING_S
+        update(sessions, f"{name}[{sid[:8]}]")
+
+
+def update(sessions: dict, label: str) -> None:
+    """Save sessions and write the keyboards if the combined state changed.
+    Call with the lock held."""
+    save_sessions(sessions)
+    state = combined_state(sessions)
+    last_file = STATE / "last_state"
+    last = last_file.read_text().strip() if last_file.exists() else ""
+    if state == last:
+        return
+    label = f"{label} ({len(sessions)} sessions)"
+    try:
+        show(state)
+        last_file.write_text(state)
+        log(f"{label} -> {state}")
+    except SystemExit as e:
+        log(f"{label} -> {state} FAILED: {e}")
+    except Exception as e:  # never break Claude Code
+        log(f"{label} -> {state} ERROR: {e!r}")
+
+
+def tick() -> None:
+    """Drop expired sessions and update the lights (no hook event needed)."""
+    if (STATE / "paused").exists() or not (STATE / "sessions.json").exists():
+        return
+    with open(STATE / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        update(load_sessions(), "expiry")
+
+
+def cmd_tick(_):
+    tick()
 
 
 def main():
@@ -432,6 +456,7 @@ def main():
     sub.add_parser("restore").set_defaults(fn=cmd_restore)
     sub.add_parser("hook").set_defaults(fn=cmd_hook)
     sub.add_parser("status").set_defaults(fn=cmd_status)
+    sub.add_parser("tick").set_defaults(fn=cmd_tick)
     a = p.parse_args()
     a.fn(a)
 
