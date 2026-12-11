@@ -33,7 +33,7 @@ It works with Claude Code in the terminal, in the desktop app, and in the VS Cod
 ## Compatibility
 
 - **Keyboards:** a Keychron Q11 (see [below](#keychron-q11-and-other-via-keyboards)), and the original NuPhy Air75 (V1), USB ID `05ac:024f`, stock firmware. Tested on firmware 0x0119. The Air75 V2 and V3 use different firmware and are **not** supported. (For the V3, see NuPhy's own Air75-V3-RGB-Lab.)
-- **Connection:** USB cable, with the switch in wired mode. Over Bluetooth the keyboard can't be reached, so the hooks do nothing (silently).
+- **Connection:** USB cable, with the switch in wired mode. Over Bluetooth the keyboard can't be reached, so the hooks do nothing (silently). When you plug a keyboard back in, it shows the current status at the next hook event, or within a minute if the receiver is installed. Nothing to run.
 - **OS:** macOS (tested on Apple Silicon). Python 3.8 or newer.
 
 > Unofficial. This project uses reverse-engineered vendor commands and has no affiliation with NuPhy. Use it at your own risk. If anything looks wrong, `nuphy_light.py restore` or NuPhy's own software puts your lighting back.

@@ -421,19 +421,35 @@ def handle_event(ev: dict) -> None:
         update(sessions, f"{name}[{sid[:8]}]")
 
 
+def connected() -> str:
+    """Which keyboards are plugged in, by HID path. The path changes on every
+    reconnect (on macOS), so an unplug/replug is noticed even when the set of
+    keyboards looks the same."""
+    try:
+        paths = [d["path"] for d in interfaces() if d["usage_page"] == 0xFF00]
+        paths += [d["path"] for d in via_rgb.devices()]
+    except Exception:
+        return "?"
+    return ",".join(sorted(p.decode(errors="replace") if isinstance(p, bytes) else str(p)
+                           for p in paths))
+
+
 def update(sessions: dict, label: str) -> None:
-    """Save sessions and write the keyboards if the combined state changed.
-    Call with the lock held."""
+    """Save sessions and write the keyboards if the combined state changed or a
+    keyboard was plugged in. Call with the lock held."""
     save_sessions(sessions)
     state = combined_state(sessions)
     last_file = STATE / "last_state"
     last = last_file.read_text().strip() if last_file.exists() else ""
-    if state == last:
+    stamp = f"{state}|{connected()}"
+    if stamp == last:
         return
+    if last.split("|")[0] == state:
+        label = "keyboard plugged in/out"
     label = f"{label} ({len(sessions)} sessions)"
     try:
         show(state)
-        last_file.write_text(state)
+        last_file.write_text(stamp)
         log(f"{label} -> {state}")
     except SystemExit as e:
         log(f"{label} -> {state} FAILED: {e}")
