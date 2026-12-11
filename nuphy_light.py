@@ -33,6 +33,7 @@ from pathlib import Path
 
 import hid
 
+import via_rgb
 from turn_check import turn_waits_for_user
 
 # hidapi on macOS seizes devices by default, which a keyboard refuses.
@@ -213,9 +214,12 @@ def set_color(rgb, effect: int | None, side: str | None = None) -> None:
 
 
 def cmd_list(_):
+    for d in via_rgb.devices():
+        print(f"VIA: {via_rgb.KNOWN[(d['vendor_id'], d['product_id'])]} "
+              f"{d['vendor_id']:04x}:{d['product_id']:04x} fw={d['release_number']:#06x}")
     devs = interfaces()
     if not devs:
-        print("not found (keyboard must be wired over USB)")
+        print("NuPhy Air75: not found (keyboard must be wired over USB)")
     for d in devs:
         print(f"usage_page={d['usage_page']:#06x} usage={d['usage']:#06x} "
               f"iface={d['interface_number']} fw={d['release_number']:#06x} "
@@ -223,6 +227,11 @@ def cmd_list(_):
 
 
 def cmd_backup(_):
+    for line in via_rgb.backup(STATE, force=True):
+        print("VIA backup:", line)
+    if not interfaces():
+        print("NuPhy Air75 not connected; skipped")
+        return
     h, d = open_device()
     try:
         frame, config = read_current(h)
@@ -251,13 +260,17 @@ def cmd_set(a):
 
 
 def cmd_restore(_):
+    show("restore")
+    print("restored")
+
+
+def nuphy_restore():
     frame, config = load_base()
     h, _ = open_device()
     try:
         write(h, frame, config)
     finally:
         h.close()
-    print("restored")
 
 
 # Several Claude sessions (desktop app, VS Code, terminal) share one keyboard:
@@ -300,12 +313,24 @@ def combined_state(sessions: dict) -> str:
 
 
 def show(combined: str) -> None:
-    if combined == "restore":
-        cmd_restore(None)
-        return
-    back, side = combined.split("/")
-    color, effect, _ = HOOK_STATES[back]
-    set_color(parse_color(color), effect, HOOK_STATES[side][2])
+    """Show a combined state on every connected keyboard (NuPhy Air75, VIA)."""
+    back, side = (None, None) if combined == "restore" else combined.split("/")
+    errors = []
+    if interfaces():
+        try:
+            if side is None:
+                nuphy_restore()
+            else:
+                color, effect, _ = HOOK_STATES[back]
+                set_color(parse_color(color), effect, HOOK_STATES[side][2])
+        except (SystemExit, Exception) as e:
+            errors.append(f"NuPhy: {e}")
+    try:
+        via_rgb.show(STATE, back, side)
+    except Exception as e:
+        errors.append(f"VIA: {e!r}")
+    if errors:
+        raise SystemExit("; ".join(errors))
 
 
 def cmd_status(_):

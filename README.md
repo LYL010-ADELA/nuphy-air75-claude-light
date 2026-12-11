@@ -1,4 +1,4 @@
-# NuPhy Air75 (V1) × Claude Code status light
+# NuPhy Air75 (V1) / Keychron Q11 × Claude Code status light
 
 English | [简体中文](README.zh-CN.md)
 
@@ -32,7 +32,7 @@ It works with Claude Code in the terminal, in the desktop app, and in the VS Cod
 
 ## Compatibility
 
-- **Keyboard:** original NuPhy Air75 (V1), USB ID `05ac:024f`, stock firmware. Tested on firmware 0x0119. The Air75 V2 and V3 use different firmware and are **not** supported. (For the V3, see NuPhy's own Air75-V3-RGB-Lab.)
+- **Keyboards:** a Keychron Q11 (see [below](#keychron-q11-and-other-via-keyboards)), and the original NuPhy Air75 (V1), USB ID `05ac:024f`, stock firmware. Tested on firmware 0x0119. The Air75 V2 and V3 use different firmware and are **not** supported. (For the V3, see NuPhy's own Air75-V3-RGB-Lab.)
 - **Connection:** USB cable, with the switch in wired mode. Over Bluetooth the keyboard can't be reached, so the hooks do nothing (silently).
 - **OS:** macOS (tested on Apple Silicon). Python 3.8 or newer.
 
@@ -83,6 +83,27 @@ Claude Code fires the same `Stop` event when an agent has finished and when it e
 - Otherwise, the turn is waiting if its last text ends with `?` or `？`.
 
 This check is a heuristic. A reply that merely ends by quoting a question will also turn the light orange.
+
+## Keychron Q11 (and other VIA keyboards)
+
+A Keychron Q11 plugged in by USB is driven at the same time as the NuPhy, by the same hooks. No extra setup is needed. It uses QMK's documented VIA protocol on the raw HID interface (usage page `0xff60`), so no reverse-engineering is involved.
+
+The Q11 has one RGB matrix and no side light, so it shows the same two answers in a different way:
+
+- **Colour = does any agent need me?** This follows the NuPhy's side light: orange > red > green > blue.
+- **Breathing = is anything still running?** The light breathes while an agent is working, and is solid once everything has stopped.
+
+| Situation | Q11 |
+|---|---|
+| All agents running | blue, breathing |
+| One finished, others still running | **green, breathing** |
+| One waiting for your approval or answer | **orange, solid** |
+| All finished | green, solid |
+| No sessions left | your own lighting |
+
+The changes are applied live and never saved to the keyboard's EEPROM, because the script never sends VIA's save command. So status changes cause no flash wear, and unplugging the keyboard brings back your own lighting. The first time the script sees the keyboard, it records your lighting in `state/via_base.json` and uses that to restore it.
+
+**Other QMK/VIA keyboards with an RGB matrix** should work too. Add the keyboard's USB vendor and product ID to `KNOWN` in `via_rgb.py`. This assumes the firmware's VIA effect list starts with 0 off, 1 solid colour, 2 breathing, as it does on the Q11. Only the Q11 has been tested.
 
 ## Remote machines (VS Code Remote-SSH, ssh)
 
