@@ -16,7 +16,7 @@ The two lights answer two different questions:
 | One failed, others still running | blue, breathing | **red** |
 | One waiting for your approval or answer | **orange** | **orange** |
 | All finished | green | green |
-| No sessions left | your own lighting | your own lighting |
+| No sessions left | your own lighting | off |
 
 | Session state | Claude Code hook events |
 |---|---|
@@ -74,7 +74,7 @@ Timeouts, counted from a session's last event:
 | Ended its turn on a question for you | 12 h |
 | Running, or blocked on a permission prompt (probably crashed) | 2 h |
 
-When no session is left, your own lighting comes back: off on a Q11 whose lighting was off, or whatever you had set on the NuPhy. Timeouts are applied on every hook event and, if the receiver is installed (`./install.sh --receiver`), also once a minute. That way an idle machine still goes dark. The check only reads one small file, and the keyboard is written only when something changes.
+When no session is left, your own lighting comes back, except that the NuPhy's side light is switched off to save power. On a Q11 whose lighting was off, that means off. (Set `IDLE_SIDE_OFF = False` in `nuphy_light.py` to keep your side light effect. `nuphy_light.py restore` and `uninstall.sh` always bring back your full original lighting.) Timeouts are applied on every hook event and, if the receiver is installed (`./install.sh --receiver`), also once a minute. That way an idle machine still goes dark. The check only reads one small file, and the keyboard is written only when something changes.
 
 To see what each session is doing:
 

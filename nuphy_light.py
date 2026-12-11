@@ -261,12 +261,23 @@ def cmd_set(a):
 
 
 def cmd_restore(_):
-    show("restore")
+    """Your full original lighting (side light included), e.g. for uninstall."""
+    if interfaces():
+        nuphy_restore(side_off=False)
+    via_rgb.show(STATE, None, None)
     print("restored")
 
 
-def nuphy_restore():
+# When no Claude session is left, the NuPhy gets your own backlight back but
+# its side light is switched off instead of left running, to save power.
+IDLE_SIDE_OFF = True
+
+
+def nuphy_restore(side_off: bool = IDLE_SIDE_OFF):
     frame, config = load_base()
+    if side_off:
+        for b in CONFIG_BLOCKS:
+            config[b + SIDE_MODE] = 0
     h, _ = open_device()
     try:
         write(h, frame, config)
